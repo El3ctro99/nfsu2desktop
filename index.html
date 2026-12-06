@@ -3,6 +3,7 @@
 
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark">
   <title>Need for Speed: Underground 2 — Underground 2 Revived</title>
@@ -142,35 +143,7 @@
   </div>
   <button type="button" id="retry" hidden>Retry Connection</button>
 
-  <script>
-    const TARGET_URL = 'https://nfsu2.xyz/';
-    const params = new URLSearchParams(window.location.search);
-    const isError = params.get('error') === '1';
-    const dot = document.getElementById('dot');
-    const msg = document.getElementById('msg');
-    const retryBtn = document.getElementById('retry');
-
-    function connect() {
-      dot.className = 'dot';
-      msg.textContent = 'Connecting to Underground 2 Revived…';
-      retryBtn.hidden = true;
-      if (window.electronAPI && window.electronAPI.loadSite) {
-        window.electronAPI.loadSite(TARGET_URL);
-      } else {
-        window.location.href = TARGET_URL;
-      }
-    }
-
-    retryBtn.addEventListener('click', connect);
-
-    if (isError) {
-      dot.className = 'dot err';
-      msg.textContent = 'Could not reach nfsu2.xyz. Check your internet connection.';
-      retryBtn.hidden = false;
-    } else {
-      connect();
-    }
-  </script>
+  <script src="splash.js"></script>
 </body>
 
 </html>

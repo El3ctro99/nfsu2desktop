@@ -55,7 +55,13 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Security regression tests
+        run: npm test
+
+      - name: Runtime dependency audit
+        run: npm audit --omit=dev
 
       - name: Build App
         run: npm run ${{ matrix.build_script }}

@@ -3,3 +3,5 @@
 /dist
 /release-*/
 
+/.smoke-profile/
+/.smoke-packaged-profile/

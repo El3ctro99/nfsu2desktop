@@ -1,13 +1,17 @@
 const { app, BrowserWindow, dialog, ipcMain, nativeImage, powerSaveBlocker, session, shell } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('node:url');
+const security = require('./security');
+const SPLASH_URL = pathToFileURL(path.join(__dirname, 'index.html')).href;
+function trustedSender(event, game = false) {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame && (game ? security.isGameURL(event.senderFrame.url) : security.isSplashURL(event.senderFrame.url, SPLASH_URL)));
+}
 
 const TARGET_URL = 'https://nfsu2.xyz/';
-const ALLOWED_HOST = 'nfsu2.xyz';
 
 // Maximize GPU, WebGPU, WebAssembly, Audio, and Network hardware capabilities
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('force_high_performance_gpu');
-app.commandLine.appendSwitch('enable-unsafe-webgpu');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('enable-oop-rasterization');
@@ -22,7 +26,6 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 // Ensure WebAssembly JSPI, Exception Handling (try_table), Tail Calls, and SIMD are enabled
-app.commandLine.appendSwitch('enable-experimental-web-platform-features');
 
 if (process.platform === 'linux') {
   // Clear any global Electron environment hints (e.g. CachyOS / Arch /etc/environment or electron-flags.conf)
@@ -109,7 +112,7 @@ async function handleCloseOrExit(event) {
   app.quit();
 }
 
-const GITHUB_REPO = 'DJTOMATO/nfsu2desktop';
+const GITHUB_REPO = 'El3ctro99/nfsu2desktop';
 const RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases`;
 const API_LATEST_RELEASE = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
 
@@ -149,7 +152,7 @@ async function checkForUpdates(parentWindow) {
         noLink: true
       });
       if (buttonIndex === 0) {
-        shell.openExternal(data.html_url || RELEASES_URL);
+        shell.openExternal(RELEASES_URL).catch(() => {});
       }
     }
   } catch (_) {
@@ -157,48 +160,12 @@ async function checkForUpdates(parentWindow) {
   }
 }
 
-// --- Dynamic Mod Engine (nfsu2mod.js) ---
-const REMOTE_MOD_URL = 'https://raw.githubusercontent.com/DJTOMATO/nfsu2desktop/main/nfsu2mod.js';
-let cachedModCode = null;
+// Only reviewed, bundled code is injected. No remote mod downloads.
 let lastModRpcTimestamp = 0;
-
-async function fetchRemoteModScript() {
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4000);
-    const res = await fetch(`${REMOTE_MOD_URL}?t=${Date.now()}`, {
-      signal: controller.signal,
-      headers: { 'User-Agent': `nfsu2desktop/${app.getVersion()}` }
-    });
-    clearTimeout(timeoutId);
-    if (res.ok) {
-      cachedModCode = await res.text();
-      return cachedModCode;
-    }
-  } catch (_) {}
-
-  // Fallback to local bundled copy if offline or fetch failed
-  if (!cachedModCode) {
-    try {
-      const fs = require('fs');
-      const localModPath = path.join(__dirname, 'nfsu2mod.js');
-      if (fs.existsSync(localModPath)) {
-        cachedModCode = fs.readFileSync(localModPath, 'utf8');
-      }
-    } catch (_) {}
-  }
-
-  return cachedModCode;
-}
-
 async function injectModScript(targetWindow) {
-  if (!targetWindow || targetWindow.isDestroyed()) return;
-  try {
-    const modCode = await fetchRemoteModScript();
-    if (modCode && targetWindow && !targetWindow.isDestroyed()) {
-      await targetWindow.webContents.executeJavaScript(modCode).catch(() => {});
-    }
-  } catch (_) {}
+  if (!targetWindow || targetWindow.isDestroyed() || !security.isGameURL(targetWindow.webContents.getURL())) return;
+  const code = require('node:fs').readFileSync(path.join(__dirname, 'nfsu2mod.js'), 'utf8');
+  await targetWindow.webContents.executeJavaScript(code).catch(() => {});
 }
 
 // --- Discord Rich Presence (RPC) ---
@@ -248,7 +215,7 @@ async function updateDiscordPresence() {
   }
 
   let info = null;
-  if (mainWindow && !mainWindow.isDestroyed()) {
+  if (mainWindow && !mainWindow.isDestroyed() && security.isGameURL(mainWindow.webContents.getURL())) {
     try {
       info = await mainWindow.webContents.executeJavaScript(`
         (() => {
@@ -424,7 +391,11 @@ async function updateDiscordPresence() {
   };
 
   try {
-    await rpc.setActivity(activity);
+    for (const key of ['details', 'state', 'smallImageText', 'largeImageText']) {
+      activity[key] = String(activity[key] || 'Unknown').replace(/[\x00-\x1f]/g, ' ').slice(0, 128).padEnd(2, ' ');
+    }
+    const clean = security.sanitizeActivity(activity);
+    if (clean) await rpc.setActivity(clean);
   } catch (_) {
     rpcConnected = false;
   }
@@ -446,63 +417,16 @@ function getAppIcon() {
 function createWindow() {
   const userAgent = getCleanUserAgent();
 
-  // Grant hardware, storage & media permissions for nfsu2.xyz (Gamepad, WebGPU, Fullscreen, Audio, PointerLock, HID Wheels, File System for F9 Custom Radio)
-  const allowedPermissions = new Set([
-    'fullscreen',
-    'pointerLock',
-    'gamepad',
-    'hid',
-    'media',
-    'audioCapture',
-    'clipboard-read',
-    'clipboard-sanitized-write',
-    'idle-detection',
-    'window-management',
-    'fileSystem',
-    'storage-access',
-    'persistent-storage',
-    'background-sync'
-  ]);
-
-  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    try {
-      const url = new URL(webContents.getURL());
-      if (url.hostname === ALLOWED_HOST || url.hostname.endsWith(`.${ALLOWED_HOST}`)) {
-        callback(allowedPermissions.has(permission));
-        return;
-      }
-    } catch (_) {
-      // Ignore invalid URLs
-    }
-    callback(false);
+  const gameSession = session.defaultSession;
+  gameSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    callback(Boolean(mainWindow && contents === mainWindow.webContents && details.isMainFrame && security.isGameURL(contents.getURL()) && security.isGameURL(details.requestingUrl) && security.allowedPermission(permission)));
   });
-
-  session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
-    try {
-      const url = new URL(requestingOrigin);
-      if (url.hostname === ALLOWED_HOST || url.hostname.endsWith(`.${ALLOWED_HOST}`)) {
-        return allowedPermissions.has(permission);
-      }
-    } catch (_) {
-      // Ignore invalid URLs
-    }
-    return false;
+  gameSession.setPermissionCheckHandler((contents, permission, origin, details) => {
+    return Boolean(mainWindow && contents === mainWindow.webContents && details?.isMainFrame && security.isGameURL(contents.getURL()) && security.isGameURL(origin) && security.isGameURL(details.requestingUrl || origin) && security.allowedPermission(permission));
   });
-
-  // Handle restricted directories so selecting folders (e.g. Music, Documents, Downloads, root drive) works for F9 Custom Radio
-  session.defaultSession.on('file-system-access-restricted', (event, details, callback) => {
-    try {
-      const origin = details.origin || details.requestingUrl || TARGET_URL;
-      const url = new URL(origin);
-      if (url.hostname === ALLOWED_HOST || url.hostname.endsWith(`.${ALLOWED_HOST}`)) {
-        callback('allow');
-        return;
-      }
-    } catch (_) {
-      // Ignore invalid URLs
-    }
-    callback('deny');
-  });
+  gameSession.setDevicePermissionHandler(() => false);
+  gameSession.setDisplayMediaRequestHandler((_request, callback) => callback({}));
+  gameSession.on('file-system-access-restricted', (_event, _details, callback) => callback('deny'));
 
   mainWindow = new BrowserWindow({
     width: 1366,
@@ -549,39 +473,22 @@ function createWindow() {
     }, 2000);
   });
 
-  // Open external links (e.g., Discord, Ko-fi, GitHub, ModDB) in the default OS browser
+  // No child windows; external HTTPS links require a native confirmation.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.hostname === ALLOWED_HOST || parsed.hostname.endsWith(`.${ALLOWED_HOST}`)) {
-        return { action: 'allow' };
-      }
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        shell.openExternal(url);
-      }
-    } catch (_) {
-      // Ignore malformed URLs
+    if (security.isExternalURL(url)) {
+      dialog.showMessageBox(mainWindow, {type: 'question', message: 'Open link in your browser?', detail: url.slice(0, 2048), buttons: ['Cancel', 'Open'], defaultId: 0, cancelId: 0}).then(({response}) => {
+        if (response === 1) shell.openExternal(url).catch(() => {});
+      });
     }
     return { action: 'deny' };
   });
-
-  // Prevent in-window navigation away from nfsu2.xyz to external sites
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol === 'file:') {
-        return;
-      }
-      if (parsed.hostname !== ALLOWED_HOST && !parsed.hostname.endsWith(`.${ALLOWED_HOST}`)) {
-        event.preventDefault();
-        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-          shell.openExternal(url);
-        }
-      }
-    } catch (_) {
-      event.preventDefault();
-    }
+  const guardNavigation = (event, url) => { if (!security.isGameURL(url)) event.preventDefault(); };
+  mainWindow.webContents.on('will-navigate', guardNavigation);
+  mainWindow.webContents.on('will-redirect', guardNavigation);
+  mainWindow.webContents.on('will-frame-navigate', (event) => {
+    if (!security.isGameURL(event.url)) event.preventDefault();
   });
+  mainWindow.webContents.on('will-attach-webview', event => event.preventDefault());
 
   // Disarm beforeunload so navigation or exit is never blocked
   mainWindow.webContents.on('will-prevent-unload', (event) => {
@@ -617,17 +524,10 @@ function createWindow() {
     }
   });
 
-  // Inject dynamic mod engine (nfsu2mod.js) when nfsu2.xyz loads
-  mainWindow.webContents.on('dom-ready', () => {
-    const currentUrl = mainWindow?.webContents?.getURL() || '';
-    if (currentUrl.includes(ALLOWED_HOST)) {
-      injectModScript(mainWindow);
-    }
-  });
-
+  // Inject only the bundled, reviewed mod on the exact game origin.
   mainWindow.webContents.on('did-finish-load', () => {
     const currentUrl = mainWindow?.webContents?.getURL() || '';
-    if (currentUrl.includes(ALLOWED_HOST)) {
+    if (security.isGameURL(currentUrl)) {
       injectModScript(mainWindow);
     }
   });
@@ -656,34 +556,18 @@ app.whenReady().then(() => {
   rpcInterval = setInterval(updateDiscordPresence, 10000);
 });
 
-ipcMain.on('load-site', (event, url) => {
-  if (!mainWindow) return;
-  try {
-    const parsed = new URL(url || TARGET_URL);
-    if (parsed.hostname === ALLOWED_HOST || parsed.hostname.endsWith(`.${ALLOWED_HOST}`)) {
-      mainWindow.loadURL(parsed.toString());
-    } else {
-      mainWindow.loadURL(TARGET_URL);
-    }
-  } catch (_) {
-    mainWindow.loadURL(TARGET_URL);
-  }
+ipcMain.on('load-site', (event) => {
+  if (trustedSender(event)) mainWindow.loadURL(TARGET_URL);
 });
-
-ipcMain.on('retry-connection', () => {
-  if (mainWindow) {
-    mainWindow.loadURL(TARGET_URL);
-  }
+ipcMain.on('retry-connection', (event) => {
+  if (trustedSender(event)) mainWindow.loadURL(TARGET_URL);
 });
-
 ipcMain.on('discord-rpc-set-activity', async (event, activity) => {
-  if (!rpcConnected || !rpc || !activity) return;
+  if (!trustedSender(event, true) || !rpcConnected || !rpc || Date.now() - lastModRpcTimestamp < 3000) return;
+  const clean = security.sanitizeActivity(activity);
+  if (!clean) return;
   lastModRpcTimestamp = Date.now();
-  try {
-    await rpc.setActivity(activity);
-  } catch (_) {
-    rpcConnected = false;
-  }
+  try { await rpc.setActivity(clean); } catch (_) { rpcConnected = false; }
 });
 
 app.on('before-quit', () => {

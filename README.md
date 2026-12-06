@@ -119,3 +119,7 @@ You can donate directly at [**ko-fi.com/djtomato**](https://ko-fi.com/djtomato).
 
 This is an **unofficial community desktop wrapper** for [nfsu2.xyz](https://nfsu2.xyz/). It is an independent project and is **not affiliated with, maintained, authorized, or endorsed by** the creators or operators of [nfsu2.xyz](https://nfsu2.xyz/) nor Electronic Arts. *Need for Speed* and *Need for Speed: Underground 2* are trademarks of Electronic Arts Inc. No game files, ROMs, or copyrighted assets are hosted or distributed in this repository.
 
+# Security-hardened fork
+
+This fork bundles its mod instead of fetching executable code at startup, restricts permissions and navigation, validates IPC, and updates Electron/dependencies. See [SECURITY-CHANGES.md](SECURITY-CHANGES.md) for scope and residual risks and [VERIFICATION.md](VERIFICATION.md) for the final 11-test/build results and artifact checksums. The game itself remains a remote web application. Full gameplay/multiplayer/controller/Discord end-to-end validation is still required.
+

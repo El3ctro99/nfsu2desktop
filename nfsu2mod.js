@@ -1,7 +1,7 @@
 /**
  * NFSU2 Desktop Client Dynamic Mod Engine (nfsu2mod.js)
  * ------------------------------------------------------------------
- * Loaded dynamically on startup from GitHub (with local fallback).
+ * Bundled and reviewed with the desktop release. Never downloaded at runtime.
  * Provides live game status updates for Discord Rich Presence, client-side
  * enhancements, in-game quality-of-life tweaks, and seamless over-the-air updates
  * without requiring client re-compilations.

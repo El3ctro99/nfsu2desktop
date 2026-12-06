@@ -1,16 +1,16 @@
 {
   "name": "nfsu2desktop",
   "productName": "Underground 2 Revived",
-  "version": "1.1.5",
+  "version": "1.1.6-security.1",
   "description": "Desktop client for Need for Speed: Underground 2 (nfsu2.xyz)",
   "main": "main.js",
   "repository": {
     "type": "git",
-    "url": "https://github.com/DJTOMATO/nfsu2desktop.git"
+    "url": "https://github.com/El3ctro99/nfsu2desktop.git"
   },
-  "homepage": "https://github.com/DJTOMATO/nfsu2desktop#readme",
+  "homepage": "https://github.com/El3ctro99/nfsu2desktop",
   "bugs": {
-    "url": "https://github.com/DJTOMATO/nfsu2desktop/issues"
+    "url": "https://github.com/El3ctro99/nfsu2desktop/issues"
   },
   "funding": {
     "type": "ko-fi",
@@ -22,7 +22,9 @@
     "build:win": "electron-builder --win --x64 --publish never",
     "build:win:arm64": "electron-builder --win --arm64 --config.nsis.oneClick=false --config.nsis.allowToChangeInstallationDirectory=true --publish never",
     "build:mac": "electron-builder --mac --publish never",
-    "build:linux": "electron-builder --linux --publish never"
+    "build:linux": "electron-builder --linux --publish never",
+    "test": "node --test test/*.test.cjs",
+    "smoke": "electron smoke.cjs"
   },
   "keywords": [
     "electron",
@@ -35,8 +37,8 @@
   "author": "Glas",
   "license": "GPL-3.0",
   "devDependencies": {
-    "electron": "^45.0.0",
-    "electron-builder": "^26.15.3"
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
   },
   "build": {
     "appId": "com.glas.nfsu2desktop",
@@ -90,10 +92,18 @@
       "node_modules/**/*",
       "icon.ico",
       "icon.png",
-      "icon.icns"
+      "icon.icns",
+      "security.js",
+      "splash.js",
+      "SECURITY-CHANGES.md",
+      "LICENSE"
     ]
   },
   "dependencies": {
-    "discord-rpc": "^4.0.1"
+    "discord-rpc": "4.0.1"
+  },
+  "overrides": {
+    "tar": "8.1.3",
+    "minimatch@>=7 <11.0.8": "11.0.10"
   }
 }
